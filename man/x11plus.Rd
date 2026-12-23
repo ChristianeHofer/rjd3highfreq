@@ -14,11 +14,13 @@ x11plus(
     "Triangular", "Epanechnikov", "Trapezoidal"),
   trend_asymmetric = c("CutAndNormalize", "Direct", "MMSRE"),
   trend_coefs,
-  seas_s0 = c("S3X3", "S3X1", "S3X5", "S3X9", "S3X15"),
-  seas_s1 = c("S3X5", "S3X3", "S3X1", "S3X9", "S3X15"),
+  seas_s0 = c("S3X3", "S3X1", "S3X5", "S3X9", "S3X15", "CrossValidation"),
+  seas_s1 = c("S3X5", "S3X3", "S3X1", "S3X9", "S3X15", "CrossValidation"),
   extreme_lsig = 1.5,
   extreme_usig = 2.5,
-  user_defined = NULL
+  user_defined = NULL,
+  cvTable = c("B3", "B4", "B8", "C4", "C9", "D4", "D8", "D9"),
+  cvFilterCandidates = c("Default", "All", "Short")
 )
 }
 \arguments{
@@ -49,15 +51,26 @@ of class \code{"list"}, \code{"matrix"}, \code{"lp_filter"} or \code{"rkhs_filte
 \item{extreme_usig}{Upper \eqn{\sigma}-limit for extreme-value correction in the seasonal-irregular component. Must be greater than \code{extreme_lsig}, default is 2.5.}
 
 \item{user_defined}{A vector containing additional output tables. Default is \code{NULL}.}
+
+\item{cvTable}{Table used for seasonal-filter cross validation. Allowed values are \code{"B3"} (default), \code{"B4"}, \code{"B8"}, \code{"C4"}, \code{"C9"}, \code{"D4"}, \code{"D8"} and \code{"D9"}.}
+
+\item{cvFilterCandidates}{Seasonal filters compared by cross validation. Allowed values are \code{"Default"} (default: S3X3, S3X5, S3X9, S3X15), \code{"All"} (additionally S3X1) and \code{"Short"} (S3X3, S3X5, S3X9).}
 }
 \value{
 An object of class \code{"hf_decomposition"}. It contains the specified parameters and a matrix that stores the input \code{series} and the final estimates of the seasonally adjusted series (D11),
 the trend-cyclical component (D12), the seasonal component (D10), and the irregular component (D13).
+CV runs additionally contain \code{cross_validation}, with \code{cvTable}, \code{cvSelectedFilter},
+\code{cvFilterCandidates}, \code{RMSE} and \code{criterion}. Candidate names and RMSE values have matching order.
 }
 \description{
 This function implements a modified version of the classical X-11 seasonal adjustment approach. The modified X-11 method is applicable to time series with arbitrary seasonal periodicity.
 }
 \details{
+Set \code{seas_s1 = "CrossValidation"} to select the seasonal filter with the smallest RMSE.
+Set both seasonal filters to \code{"CrossValidation"} to use S3X9 before selection.
+Cross validation requires an integer period of at least two and is available only without \code{trend_coefs}.
+Later selection tables can fail before selection on short multiplicative series; these errors are propagated.
+
 The main novelty of the modified X-11 method is the implementation of advanced options for refined and final trend-cycle estimation (B7, C7, D7, and D12), generalising the use of classical Henderson filters.
 The following logic applies, see also Webel (2026) and Webel and Smyk (2024) for technical details:
 \itemize{

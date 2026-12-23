@@ -13,11 +13,13 @@
   trend_kernel = c("Henderson", "BiWeight", "TriWeight", "TriCube", "Uniform",
     "Triangular", "Epanechnikov", "Trapezoidal"),
   trend_asymmetric = c("CutAndNormalize", "Direct", "MMSRE"),
-  seas_s0 = c("S3X3", "S3X1", "S3X5", "S3X9", "S3X15"),
-  seas_s1 = c("S3X5", "S3X3", "S3X1", "S3X9", "S3X15"),
+  seas_s0 = c("S3X3", "S3X1", "S3X5", "S3X9", "S3X15", "CrossValidation"),
+  seas_s1 = c("S3X5", "S3X3", "S3X1", "S3X9", "S3X15", "CrossValidation"),
   extreme_lsig = 1.5,
   extreme_usig = 2.5,
-  user_defined = NULL
+  user_defined = NULL,
+  cvTable = c("B3", "B4", "B8", "C4", "C9", "D4", "D8", "D9"),
+  cvFilterCandidates = c("Default", "All", "Short")
 )
 }
 \arguments{
@@ -45,6 +47,10 @@
 \item{extreme_usig}{upper boundary used for outlier correction in irregular.}
 
 \item{user_defined}{a vector containing the additional output variables.}
+
+\item{cvTable}{Table used for cross validation: \code{"B3"} (default), \code{"B4"}, \code{"B8"}, \code{"C4"}, \code{"C9"}, \code{"D4"}, \code{"D8"} or \code{"D9"}.}
+
+\item{cvFilterCandidates}{Candidate group: \code{"Default"} (default: S3X3, S3X5, S3X9, S3X15), \code{"All"} (additionally S3X1) or \code{"Short"} (S3X3, S3X5, S3X9).}
 }
 \value{
 An object of the class 'hf_decomposition', containing the decomposition and the parameters

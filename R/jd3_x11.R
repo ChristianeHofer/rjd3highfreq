@@ -16,8 +16,15 @@
 #' @param extreme_lsig Lower \eqn{\sigma}-limit for extreme-value correction in the seasonal-irregular component. Must be non-negative, default is 1.5.
 #' @param extreme_usig Upper \eqn{\sigma}-limit for extreme-value correction in the seasonal-irregular component. Must be greater than \code{extreme_lsig}, default is 2.5.
 #' @param user_defined A vector containing additional output tables. Default is \code{NULL}.
+#' @param cvTable Table used for seasonal-filter cross validation. Allowed values are \code{"B3"} (default), \code{"B4"}, \code{"B8"}, \code{"C4"}, \code{"C9"}, \code{"D4"}, \code{"D8"} and \code{"D9"}.
+#' @param cvFilterCandidates Seasonal filters compared by cross validation. Allowed values are \code{"Default"} (default: S3X3, S3X5, S3X9, S3X15), \code{"All"} (additionally S3X1) and \code{"Short"} (S3X3, S3X5, S3X9).
 #'
 #' @details
+#' Set \code{seas_s1 = "CrossValidation"} to select the seasonal filter with the smallest RMSE.
+#' Set both seasonal filters to \code{"CrossValidation"} to use S3X9 before selection.
+#' Cross validation requires an integer period of at least two and is available only without \code{trend_coefs}.
+#' Later selection tables can fail before selection on short multiplicative series; these errors are propagated.
+#'
 #' The main novelty of the modified X-11 method is the implementation of advanced options for refined and final trend-cycle estimation (B7, C7, D7, and D12), generalising the use of classical Henderson filters.
 #' The following logic applies, see also Webel (2026) and Webel and Smyk (2024) for technical details:
 #' \itemize{
@@ -59,6 +66,8 @@
 #'
 #' @return An object of class \code{"hf_decomposition"}. It contains the specified parameters and a matrix that stores the input \code{series} and the final estimates of the seasonally adjusted series (D11),
 #' the trend-cyclical component (D12), the seasonal component (D10), and the irregular component (D13).
+#' CV runs additionally contain \code{cross_validation}, with \code{cvTable}, \code{cvSelectedFilter},
+#' \code{cvFilterCandidates}, \code{RMSE} and \code{criterion}. Candidate names and RMSE values have matching order.
 #' @export
 #'
 #' @examplesIf check_java_version(silent = TRUE)
@@ -85,11 +94,13 @@ x11plus <- function(series,
                     ),
                     trend_asymmetric = c("CutAndNormalize", "Direct", "MMSRE"),
                     trend_coefs,
-                    seas_s0 = c("S3X3", "S3X1", "S3X5", "S3X9", "S3X15"),
-                    seas_s1 = c("S3X5", "S3X3", "S3X1", "S3X9", "S3X15"),
+                    seas_s0 = c("S3X3", "S3X1", "S3X5", "S3X9", "S3X15", "CrossValidation"),
+                    seas_s1 = c("S3X5", "S3X3", "S3X1", "S3X9", "S3X15", "CrossValidation"),
                     extreme_lsig = 1.5,
                     extreme_usig = 2.5,
-                    user_defined = NULL) {
+                    user_defined = NULL,
+                    cvTable = c("B3", "B4", "B8", "C4", "C9", "D4", "D8", "D9"),
+                    cvFilterCandidates = c("Default", "All", "Short")) {
 
   if (missing(period)) {
     if (inherits(series, "ts")) {
@@ -114,6 +125,9 @@ x11plus <- function(series,
   }
 
    if (use_trend_coefs) {
+    if (!missing(cvTable) || !missing(cvFilterCandidates)) {
+      stop("Cross validation options are not supported with trend_coefs.")
+    }
     result <- .x11plus_trend(
       series,
       period,
@@ -139,7 +153,9 @@ x11plus <- function(series,
       seas_s1,
       extreme_lsig,
       extreme_usig,
-      user_defined
+      user_defined,
+      cvTable,
+      cvFilterCandidates
     )
     return(result)
   }
@@ -160,6 +176,8 @@ x11plus <- function(series,
 #' @param extreme_lsig lower boundary used for outlier correction in irregular.
 #' @param extreme_usig upper boundary used for outlier correction in irregular.
 #' @param user_defined a vector containing the additional output variables.
+#' @param cvTable Table used for cross validation: \code{"B3"} (default), \code{"B4"}, \code{"B8"}, \code{"C4"}, \code{"C9"}, \code{"D4"}, \code{"D8"} or \code{"D9"}.
+#' @param cvFilterCandidates Candidate group: \code{"Default"} (default: S3X3, S3X5, S3X9, S3X15), \code{"All"} (additionally S3X1) or \code{"Short"} (S3X3, S3X5, S3X9).
 #'
 #' @details
 #' If trend_coefs are provided, the other trend-settings are ignored and .x11plus_trend() is run.
@@ -184,19 +202,32 @@ x11plus <- function(series,
                                "Trapezoidal"
                              ),
                              trend_asymmetric = c("CutAndNormalize", "Direct", "MMSRE"),
-                             seas_s0 = c("S3X3", "S3X1", "S3X5", "S3X9", "S3X15"),
-                             seas_s1 = c("S3X5", "S3X3", "S3X1", "S3X9", "S3X15"),
+                             seas_s0 = c("S3X3", "S3X1", "S3X5", "S3X9", "S3X15", "CrossValidation"),
+                             seas_s1 = c("S3X5", "S3X3", "S3X1", "S3X9", "S3X15", "CrossValidation"),
                              extreme_lsig = 1.5,
                              extreme_usig = 2.5,
-                             user_defined = NULL) {
+                             user_defined = NULL,
+                             cvTable = c("B3", "B4", "B8", "C4", "C9", "D4", "D8", "D9"),
+                             cvFilterCandidates = c("Default", "All", "Short")) {
 
 
 
   seas0 <- match.arg(seas_s0)
   seas1 <- match.arg(seas_s1)
+  if (seas0 == "CrossValidation" && seas1 != "CrossValidation") {
+    stop("seas_s1 must be 'CrossValidation' when seas_s0 is 'CrossValidation'.")
+  }
+  use_cv <- seas1 == "CrossValidation"
+  if (use_cv) {
+    if (length(period) != 1L || !is.finite(period) || period < 2 || period != floor(period)) {
+      stop("Cross validation requires an integer period of at least two.")
+    }
+    cvTable <- match.arg(cvTable)
+    cvFilterCandidates <- match.arg(cvFilterCandidates)
+  }
   tkernel <- match.arg(trend_kernel)
   asym <- match.arg(trend_asymmetric)
-  jrslt <- rJava::.jcall(
+  call_args <- list(
     "jdplus/x12plus/base/r/X11Decomposition",
     "Ljdplus/x12plus/base/r/X11Decomposition$Results;",
     "process",
@@ -212,6 +243,10 @@ x11plus <- function(series,
     extreme_lsig,
     extreme_usig
   )
+  if (use_cv) {
+    call_args <- c(call_args, list(cvTable, cvFilterCandidates))
+  }
+  jrslt <- do.call(rJava::.jcall, call_args)
 
   decomposition <- data.frame(
     series = as.numeric(series),
@@ -241,6 +276,22 @@ x11plus <- function(series,
 
   res$user_defined <- rjd3toolkit::user_defined(rjd3toolkit::.jd3_object(jrslt, result = TRUE),
                                                 userdefined = user_defined)
+
+  if (use_cv) {
+    res$parameters$cvTable <- cvTable
+    res$parameters$cvFilterCandidates <- cvFilterCandidates
+    prefix <- paste0("cv.", cvTable, ".")
+    metadata <- list(
+      cvSelectedFilter = rjd3toolkit::.proc_str(jrslt, paste0(prefix, "cvSelectedFilter")),
+      cvFilterCandidates = rjd3toolkit::.proc_vector(jrslt, paste0(prefix, "cvFilterCandidates")),
+      RMSE = rjd3toolkit::.proc_vector(jrslt, paste0(prefix, "RMSE")),
+      criterion = rjd3toolkit::.proc_str(jrslt, paste0(prefix, "criterion"))
+    )
+    if (any(vapply(metadata, is.null, logical(1)))) {
+      stop("Cross validation metadata is missing from the Java results.")
+    }
+    res$cross_validation <- c(list(cvTable = cvTable), metadata)
+  }
 
   return(res)
 }
